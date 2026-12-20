@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wish List</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f6f3ee">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Wish List">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+<!--
+  Home Screen icon. The two lines below are the fallback if the phone ignores the script.
+  Christmas season (Oct 31 to Dec 25): icon-christmas.png. Rest of the year: icon-yearround.png.
+-->
+<link rel="apple-touch-icon" sizes="180x180" href="icon-christmas.png">
+<link rel="icon" type="image/png" href="icon-christmas.png">
+<script>
+/* Same dates as the app: Christmas season starts 55 days before Dec 25 and ends that day. */
+(function () {
+  var now = new Date(), today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  var days = Math.round((new Date(now.getFullYear(), 11, 25) - today) / 86400000);
+  var icon = days >= 0 && days <= 55 ? 'icon-christmas.png' : 'icon-yearround.png';
+  document.querySelectorAll('link[rel="apple-touch-icon"], link[rel="icon"]').forEach(function (l) {
+    if (l.getAttribute('href') !== icon) l.setAttribute('href', icon);
+  });
+})();
+</script>
+<!-- No web manifest on purpose: its start address could drop the part after # that holds the link. -->
+
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#f6f3ee;color:#1f2421;font:16px/1.45 system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+#page{position:fixed;inset:0;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#view{position:relative;flex:1;min-height:0}
+#wait{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#6b716d}
+#frame{position:absolute;inset:0;width:100%;height:100%;border:0}
+#setup{flex:1;overflow:auto;padding:32px 20px}
+#setup form{max-width:420px;margin:0 auto}
+#setup img{display:block;width:88px;height:88px;border-radius:20px;margin:0 auto 18px;box-shadow:0 2px 12px rgba(0,0,0,.12)}
+h1{font-size:24px;margin:0 0 8px;text-align:center}
+label{display:block;margin:0 0 10px}
+input{width:100%;font:inherit;padding:13px 14px;border:1px solid #b9b4a9;border-radius:12px;background:#fff;color:inherit}
+form button{width:100%;font:inherit;font-weight:700;margin-top:12px;padding:14px;border:0;border-radius:12px;background:#174d3a;color:#fff}
+#error{color:#b3282d;margin:10px 0 0}
+#foot{display:flex;justify-content:space-between;gap:12px;padding:0 14px;font-size:11px;line-height:22px;color:#6b716d;white-space:nowrap}
+#memory{overflow:hidden;text-overflow:ellipsis}
+#foot button{font:inherit;color:inherit;background:none;border:0;padding:0 4px;text-decoration:underline}
+</style>
+</head>
+<body>
+<div id="page">
+  <div id="view" hidden><div id="wait">Opening the list…</div></div>
+
+  <div id="setup" hidden>
+    <form id="form" novalidate>
+      <img id="logo" alt="" src="icon-christmas.png">
+      <h1>Wish List</h1>
+      <label for="link">Paste your wish list link. It stays on this phone.</label>
+      <input id="link" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/…">
+      <button type="submit">Open my list</button>
+      <p id="error" role="alert" hidden>That isn't a wish list link. It should start with https://script.google.com/macros/s/ and have /exec in it.</p>
+    </form>
+  </div>
+
+  <div id="foot"><span id="memory"></span><button id="change" type="button" hidden>Change link</button></div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var LINK_KEY = 'wl_front_link';
+  var store = {
+    get: function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  };
+
+  /* Only a Google Apps Script web app address is accepted. Anything after /exec (such as an invite code) is dropped. */
+  function clean(text) {
+    text = String(text || '').trim();
+    var m = /^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]{20,200})\/exec(?:[?#].*)?$/.exec(text);
+    return m ? 'https://script.google.com/macros/s/' + m[1] + '/exec' : '';
+  }
+  function fromAddress() {
+    var h = location.hash.slice(1);
+    try { h = decodeURIComponent(h); } catch (e) {}
+    return clean(h);
+  }
+
+  function show(link) {
+    var old = $('frame'); if (old) old.remove();
+    var f = document.createElement('iframe');
+    f.id = 'frame'; f.title = 'Wish list'; f.referrerPolicy = 'no-referrer';
+    f.allow = 'clipboard-write';
+    f.src = link;
+    $('view').appendChild(f);
+    $('setup').hidden = true; $('view').hidden = false; $('change').hidden = false;
+  }
+  function ask() {
+    var old = $('frame'); if (old) old.remove();
+    $('logo').src = document.querySelector('link[rel="apple-touch-icon"]').getAttribute('href');
+    $('error').hidden = true;
+    $('view').hidden = true; $('change').hidden = true; $('setup').hidden = false;
+  }
+  /* The link sits after # so Add to Home Screen saves it. That part is never sent to the web server. */
+  function putInAddress(link) { history.replaceState(null, '', '#' + link); }
+
+  /* A new link in the address wins. If this address was already seen, a link pasted later wins. */
+  var seen = '';
+  function start() {
+    var here = fromAddress(), saved = store.get(LINK_KEY) || {}, link;
+    seen = here;
+    if (here && here !== saved.seen) { link = here; store.set(LINK_KEY, { link: here, seen: here }); }
+    else link = clean(saved.link) || here;
+    if (link) { putInAddress(link); show(link); } else ask();
+  }
+
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var link = clean($('link').value);
+    $('error').hidden = !!link;
+    if (!link) return;
+    $('link').value = ''; $('link').blur();
+    store.set(LINK_KEY, { link: link, seen: seen });
+    putInAddress(link);
+    show(link);
+  });
+  $('change').addEventListener('click', ask);
+  window.addEventListener('hashchange', start);
+
+  /* Memory test: does this page's own storage survive closing and reopening?
+     Safari and the Home Screen app are counted separately. The value is only a count and a date. */
+  (function () {
+    var home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+    var key = home ? 'wl_memory_test_home' : 'wl_memory_test_browser';
+    var t = store.get(key), text;
+    if (t && t.count) text = 'remembered ✓, opening ' + (t.count + 1);
+    else text = 'first opening';
+    var next = { count: (t && t.count || 0) + 1, since: t && t.since || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) };
+    if (!store.set(key, next)) text = 'storage is blocked';
+    $('memory').textContent = 'Memory test' + (home ? '' : ' in browser') + ': ' + text;
+  })();
+
+  start();
+})();
+</script>
+</body>
+</html>
