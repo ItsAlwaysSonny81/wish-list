@@ -16,8 +16,8 @@
   Home Screen icon. The two lines below are the fallback if the phone ignores the script.
   Christmas season (Oct 31 to Dec 25): icon-christmas.png. Rest of the year: icon-yearround.png.
 -->
-<link rel="apple-touch-icon" sizes="180x180" href="icon-christmas.png">
-<link rel="icon" type="image/png" href="icon-christmas.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-yearround.png">
+<link rel="icon" type="image/png" href="icon-yearround.png">
 <script>
 /* Same dates as the app: Christmas season starts 55 days before Dec 25 and ends that day. */
 (function () {
@@ -49,7 +49,6 @@ input{width:100%;font:inherit;padding:13px 14px;border:1px solid #b9b4a9;border-
 form button{width:100%;font:inherit;font-weight:700;margin-top:12px;padding:14px;border:0;border-radius:12px;background:#174d3a;color:#fff}
 #error{color:#b3282d;margin:10px 0 0}
 #foot{display:flex;justify-content:space-between;gap:12px;padding:0 14px;font-size:11px;line-height:22px;color:#6b716d;white-space:nowrap}
-#memory{overflow:hidden;text-overflow:ellipsis}
 #foot button{font:inherit;color:inherit;background:none;border:0;padding:0 4px;text-decoration:underline}
 </style>
 </head>
@@ -59,7 +58,7 @@ form button{width:100%;font:inherit;font-weight:700;margin-top:12px;padding:14px
 
   <div id="setup" hidden>
     <form id="form" novalidate>
-      <img id="logo" alt="" src="icon-christmas.png">
+      <img id="logo" alt="" src="icon-yearround.png">
       <h1>Wish List</h1>
       <label for="link">Paste your wish list link. It stays on this phone.</label>
       <input id="link" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://script.google.com/…">
@@ -68,24 +67,57 @@ form button{width:100%;font:inherit;font-weight:700;margin-top:12px;padding:14px
     </form>
   </div>
 
-  <div id="foot"><span id="memory"></span><button id="change" type="button" hidden>Change link</button></div>
+  <div id="foot"><span></span><button id="change" type="button" hidden>Change link</button></div>
 </div>
 
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
   var LINK_KEY = 'wl_front_link';
+  var SIGNIN_KEY = 'wl_front_signin';   // "Remember me": { link, auth: { viewerId, key } }. A random key, never the PIN.
   var store = {
     get: function (k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+    del: function (k) { try { localStorage.removeItem(k); } catch (e) {} }
   };
 
   /* Only a Google Apps Script web app address is accepted. Anything after /exec (such as an invite code) is dropped. */
+  var LINK_RE = /^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]{20,200})\/exec(?:[?#].*)?$/;
+  var LINK_FMT = 'https://script.google.com/macros/s/$1/exec';
   function clean(text) {
     text = String(text || '').trim();
-    var m = /^https:\/\/script\.google\.com\/macros\/s\/([A-Za-z0-9_-]{20,200})\/exec(?:[?#].*)?$/.exec(text);
-    return m ? 'https://script.google.com/macros/s/' + m[1] + '/exec' : '';
+    var m = LINK_RE.exec(text);
+    return m ? LINK_FMT.replace('$1', m[1]) : '';
   }
+
+  /* Remember me: talk only to the wish list app inside our own frame. Google runs the app on an address like
+     https://n-….-script.googleusercontent.com, nested inside the frame below; anything else is ignored. */
+  var APP_ORIGIN_RE = /^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/;
+  var current = '';
+  function fromOurApp(e) {
+    var f = $('frame');
+    if (!f || !current || !APP_ORIGIN_RE.test(e.origin)) return false;
+    var w = e.source;
+    for (var i = 0; i < 4 && w; i++) {
+      if (w === f.contentWindow) return true;
+      if (w === w.parent) break;
+      w = w.parent;
+    }
+    return false;
+  }
+  window.addEventListener('message', function (e) {
+    if (!fromOurApp(e) || !e.data || e.data.wl !== 1) return;
+    var d = e.data, saved = store.get(SIGNIN_KEY);
+    if (d.t === 'hello') {
+      var auth = saved && saved.link === current && saved.auth ? saved.auth : null;
+      e.source.postMessage({ wl: 1, t: 'key', auth: auth }, e.origin);
+    } else if (d.t === 'save' && d.auth && typeof d.auth.viewerId === 'string' && typeof d.auth.key === 'string'
+               && d.auth.viewerId.length < 40 && d.auth.key.length < 120) {
+      store.set(SIGNIN_KEY, { link: current, auth: { viewerId: d.auth.viewerId, key: d.auth.key } });
+    } else if (d.t === 'forget') {
+      store.del(SIGNIN_KEY);
+    }
+  });
   function fromAddress() {
     var h = location.hash.slice(1);
     try { h = decodeURIComponent(h); } catch (e) {}
@@ -98,11 +130,13 @@ form button{width:100%;font:inherit;font-weight:700;margin-top:12px;padding:14px
     f.id = 'frame'; f.title = 'Wish list'; f.referrerPolicy = 'no-referrer';
     f.allow = 'clipboard-write';
     f.src = link;
+    current = link;
     $('view').appendChild(f);
     $('setup').hidden = true; $('view').hidden = false; $('change').hidden = false;
   }
   function ask() {
     var old = $('frame'); if (old) old.remove();
+    current = '';
     $('logo').src = document.querySelector('link[rel="apple-touch-icon"]').getAttribute('href');
     $('error').hidden = true;
     $('view').hidden = true; $('change').hidden = true; $('setup').hidden = false;
@@ -130,21 +164,11 @@ form button{width:100%;font:inherit;font-weight:700;margin-top:12px;padding:14px
     putInAddress(link);
     show(link);
   });
-  $('change').addEventListener('click', ask);
+  $('change').addEventListener('click', function () { store.del(SIGNIN_KEY); ask(); });
   window.addEventListener('hashchange', start);
 
-  /* Memory test: does this page's own storage survive closing and reopening?
-     Safari and the Home Screen app are counted separately. The value is only a count and a date. */
-  (function () {
-    var home = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-    var key = home ? 'wl_memory_test_home' : 'wl_memory_test_browser';
-    var t = store.get(key), text;
-    if (t && t.count) text = 'remembered ✓, opening ' + (t.count + 1);
-    else text = 'first opening';
-    var next = { count: (t && t.count || 0) + 1, since: t && t.since || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) };
-    if (!store.set(key, next)) text = 'storage is blocked';
-    $('memory').textContent = 'Memory test' + (home ? '' : ' in browser') + ': ' + text;
-  })();
+  /* The memory test passed (Dec 2026) and is gone; clear its leftover counts. */
+  store.del('wl_memory_test_home'); store.del('wl_memory_test_browser');
 
   start();
 })();
